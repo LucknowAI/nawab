@@ -628,3 +628,18 @@ def test_tts_settings_unchanged():
 
     assert settings.TTS_VOICE == "hm_psi"
     assert settings.TTS_SPEED == 1.05
+
+
+# ── Envelope: middleware rejections ──────────────────────────────────────────
+
+def test_worker_overload_returns_error_envelope():
+    import main
+
+    overloaded = HTTPException(status_code=503, detail="overloaded")
+    with patch.object(main.rate_limiter, "check_rate_limit", AsyncMock()), patch.object(
+        main.rate_limiter, "acquire_worker", AsyncMock(side_effect=overloaded)
+    ):
+        res = TestClient(main.app, raise_server_exceptions=False).get("/api/v1/city/")
+
+    assert res.status_code == 503
+    assert res.json() == {"success": False, "status_code": 503, "message": "overloaded"}

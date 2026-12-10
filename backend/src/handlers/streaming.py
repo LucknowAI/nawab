@@ -3,7 +3,7 @@
 import asyncio
 from dataclasses import replace
 
-from pydantic_ai.messages import ModelRequest, SystemPromptPart
+from pydantic_ai.messages import ModelRequest, ModelResponse, PartStartEvent, SystemPromptPart, TextPart
 from pydantic_ai.run import AgentRunResultEvent
 
 from src.agent import AgentDeps, get_agent
@@ -66,6 +66,44 @@ def strip_voice_mode_prompt(messages) -> list:
     return cleaned
 
 
+def drop_repeated_text(messages) -> list:
+    """Drop a TextPart identical to the one right before it in the same response."""
+    cleaned = []
+    for msg in messages:
+        if isinstance(msg, ModelResponse):
+            parts = []
+            for part in msg.parts:
+                if not (isinstance(part, TextPart) and parts
+                        and isinstance(parts[-1], TextPart) and parts[-1].content == part.content):
+                    parts.append(part)
+            msg = replace(msg, parts=parts)
+        cleaned.append(msg)
+    return cleaned
+
+
+async def without_repeated_text(events):
+    """The model sometimes returns its reply twice as two back-to-back text parts.
+
+    A text part that follows another is held until it ends, then dropped if
+    identical, otherwise released as one chunk.
+    """
+    last_text, holding = None, False
+    async for event in events:
+        kind = getattr(event, "event_kind", None)
+        if kind == "part_start" and event.part.part_kind == "text" and event.previous_part_kind == "text":
+            holding = True
+        elif holding and kind == "part_end":
+            holding = False
+            if event.part.content != last_text:
+                last_text = event.part.content
+                yield PartStartEvent(index=event.index, part=event.part)
+                yield event
+        elif not holding:
+            if kind == "part_end" and event.part.part_kind == "text":
+                last_text = event.part.content
+            yield event
+
+
 async def run_agent_stream(send, user_id: int, thread_id: str, content: str,
                            websocket=None, input_queue=None,
                            voice_mode: bool = False) -> None:
@@ -101,10 +139,11 @@ async def run_agent_stream(send, user_id: int, thread_id: str, content: str,
 
     try:
         async with agent.run_stream_events(content, **run_kwargs) as events:
-            async for event in events:
+            async for event in without_repeated_text(events):
                 if isinstance(event, AgentRunResultEvent):
                     # Belt-and-suspenders: never persist ephemeral voice instructions.
-                    all_messages = strip_voice_mode_prompt(event.result.all_messages())
+                    all_messages = drop_repeated_text(
+                        strip_voice_mode_prompt(event.result.all_messages()))
                     continue
 
                 ws_event = map_pydantic_event(event, assistant_text_parts)

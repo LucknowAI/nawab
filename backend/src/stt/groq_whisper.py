@@ -1,12 +1,12 @@
 """Groq Whisper STT — language-agnostic first pass with one Hindi retry on Urdu."""
 
-import os
 import time
 
 import httpx
 from fastapi import HTTPException, UploadFile
 
 from src.config.settings import settings
+from src.stt.upload import read_validated_upload
 from src.utils.util_logger.logger import logger
 
 _WHISPER_PROMPT = (
@@ -15,58 +15,10 @@ _WHISPER_PROMPT = (
     "airport, Lucknow, Hazratganj, Gomti Nagar, Hinglish"
 )
 
-# Matches frontend MediaRecorder output (VoiceRecorderButton: audio/webm | audio/mp4).
-_ALLOWED_STT_MIME_TYPES = frozenset({
-    "audio/webm",
-    "audio/mp4",
-    "audio/mpeg",
-    "audio/wav",
-    "audio/x-wav",
-    "audio/wave",
-    "audio/ogg",
-    "video/webm",  # some browsers label webm audio this way
-})
-
-_ALLOWED_STT_EXTENSIONS = frozenset({".webm", ".mp4", ".m4a", ".mp3", ".wav", ".ogg"})
-
-
 def _is_urdu_language(language: str | None) -> bool:
     """True when Whisper reports Urdu as ISO code or verbose language name."""
     normalized = (language or "").strip().lower()
     return normalized in {"ur", "urdu"}
-
-
-def _safe_filename(filename: str | None) -> str:
-    """Return a basename-only filename; reject path traversal attempts."""
-    raw = (filename or "").strip() or "recording.webm"
-    # Disallow absolute paths and parent-directory segments.
-    if "\x00" in raw or raw.startswith(("/", "\\")) or ".." in raw.replace("\\", "/").split("/"):
-        raise HTTPException(status_code=400, detail="Invalid audio file upload.")
-    name = os.path.basename(raw.replace("\\", "/"))
-    if not name or name in {".", ".."}:
-        raise HTTPException(status_code=400, detail="Invalid audio file upload.")
-    ext = os.path.splitext(name)[1].lower()
-    if ext and ext not in _ALLOWED_STT_EXTENSIONS:
-        raise HTTPException(status_code=400, detail="Unsupported audio format.")
-    return name
-
-
-def _normalize_mime(content_type: str | None) -> str:
-    if not content_type:
-        return ""
-    return content_type.split(";", 1)[0].strip().lower()
-
-
-async def _read_upload_capped(file: UploadFile, max_bytes: int) -> bytes:
-    """Read at most max_bytes+1 so oversized uploads never fully buffer in memory."""
-    declared = getattr(file, "size", None)
-    if isinstance(declared, int) and declared > max_bytes:
-        raise HTTPException(status_code=413, detail="Audio file is too large.")
-
-    content = await file.read(max_bytes + 1)
-    if len(content) > max_bytes:
-        raise HTTPException(status_code=413, detail="Audio file is too large.")
-    return content
 
 
 async def transcribe_audio(file: UploadFile, user_id: int) -> dict:
@@ -81,27 +33,7 @@ async def transcribe_audio(file: UploadFile, user_id: int) -> dict:
             detail="GROQ_API_KEY is not configured on the backend.",
         )
 
-    mime = _normalize_mime(file.content_type)
-    if mime and mime not in _ALLOWED_STT_MIME_TYPES:
-        raise HTTPException(status_code=400, detail="Unsupported audio format.")
-
-    safe_name = _safe_filename(file.filename)
-    # If Content-Type was omitted, require a known extension.
-    if not mime:
-        ext = os.path.splitext(safe_name)[1].lower()
-        if ext not in _ALLOWED_STT_EXTENSIONS:
-            raise HTTPException(status_code=400, detail="Unsupported audio format.")
-        mime = "audio/webm" if ext == ".webm" else "audio/mp4"
-
-    try:
-        content = await _read_upload_capped(file, settings.MAX_STT_FILE_BYTES)
-        if not content:
-            raise HTTPException(status_code=400, detail="Empty audio recording.")
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.error(f"[voice] Failed to read uploaded audio file: {exc}")
-        raise HTTPException(status_code=400, detail="Invalid audio file upload.") from exc
+    safe_name, mime, content = await read_validated_upload(file)
 
     files = {
         "file": (safe_name, content, mime),

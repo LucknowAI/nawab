@@ -32,6 +32,21 @@ class Settings:
     # Frontend recordings are short webm/mp4 clips; 8 MiB is a safe ceiling.
     MAX_STT_FILE_BYTES: int = _env_int('MAX_STT_FILE_BYTES', 8 * 1024 * 1024)
 
+    # Voice provider switches: STT groq|sarvam, TTS kokoro|sarvam.
+    STT_PROVIDER: str = os.getenv('STT_PROVIDER', 'groq')
+
+    # Sarvam (Saaras STT + Bulbul TTS). REST STT is capped at 30 s per clip.
+    SARVAM_API_KEY: str = os.getenv('SARVAM_API_KEY', '')
+    SARVAM_STT_URL: str = os.getenv('SARVAM_STT_URL', 'https://api.sarvam.ai/speech-to-text')
+    SARVAM_STT_MODEL: str = os.getenv('SARVAM_STT_MODEL', 'saaras:v4')
+    SARVAM_STT_MODE: str = os.getenv('SARVAM_STT_MODE', 'transcribe')  # transcribe|codemix|verbatim|translit
+    SARVAM_STT_LANGUAGE: str = os.getenv('SARVAM_STT_LANGUAGE', 'unknown')  # unknown = auto-detect
+    SARVAM_TTS_URL: str = os.getenv('SARVAM_TTS_URL', 'https://api.sarvam.ai/text-to-speech')
+    SARVAM_TTS_MODEL: str = os.getenv('SARVAM_TTS_MODEL', 'bulbul:v4-flash')
+    SARVAM_TTS_LANGUAGE: str = os.getenv('SARVAM_TTS_LANGUAGE', 'hi-IN')
+    SARVAM_TTS_SPEAKER: str = os.getenv('SARVAM_TTS_SPEAKER', 'shubh_enhi_ads')  # speakers are per-model
+    SARVAM_TTS_PACE: float = float(os.getenv('SARVAM_TTS_PACE', '1.0'))
+    SARVAM_TTS_SPEECH_SAMPLE_RATE: int = _env_int('SARVAM_TTS_SPEECH_SAMPLE_RATE', 24000)
     # TTS — Kokoro-82M Hindi (lazy-loaded on first /voice/synthesize; no warmup)
     TTS_PROVIDER: str = os.getenv('TTS_PROVIDER', 'kokoro')
     TTS_MODEL_ID: str = os.getenv('TTS_MODEL_ID', 'hexgrad/Kokoro-82M')

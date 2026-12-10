@@ -5,6 +5,8 @@
  * without changing the voice UI. No browser speechSynthesis fallback.
  */
 
+import { errorMessage } from "./api";
+
 export interface TTSClient {
   synthesize(text: string, signal?: AbortSignal): Promise<Blob>;
 }
@@ -16,21 +18,6 @@ export function asWavBlob(blob: Blob): Blob {
     return blob;
   }
   return new Blob([blob], { type: "audio/wav" });
-}
-
-function errorDetail(data: unknown, fallback: string): string {
-  if (!data || typeof data !== "object") return fallback;
-  const body = data as {
-    detail?: unknown;
-    error?: string;
-    message?: unknown;
-    success?: boolean;
-  };
-  if (typeof body.detail === "string") return body.detail;
-  if (typeof body.error === "string") return body.error;
-  // Monorepo fail() envelope: { success: false, message: "..." }
-  if (typeof body.message === "string") return body.message;
-  return fallback;
 }
 
 export function createTTSClient(
@@ -48,12 +35,7 @@ export function createTTSClient(
         credentials: "include",
       });
       if (!response.ok) {
-        let detail = `TTS request failed (${response.status})`;
-        try {
-          detail = errorDetail(await response.json(), detail);
-        } catch {
-          // non-JSON error body
-        }
+        const detail = await errorMessage(response, `TTS request failed (${response.status})`);
         console.error("[tts] synthesize error: %s", detail);
         throw new Error(detail);
       }

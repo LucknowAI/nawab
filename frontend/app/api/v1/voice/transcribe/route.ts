@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { BACKEND } from "@/app/lib/backend";
+import { fail, forward } from "@/app/lib/proxy";
 
 /**
  * POST /api/v1/voice/transcribe
@@ -15,7 +16,7 @@ function authHeaders(req: NextRequest): Record<string, string> {
 export const POST = async (req: NextRequest) => {
   const headers = authHeaders(req);
   if (!headers.Authorization) {
-    return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    return fail("Not authenticated", 401);
   }
 
   try {
@@ -25,10 +26,9 @@ export const POST = async (req: NextRequest) => {
       headers,
       body: formData,
     });
-    const data = await upstream.json();
-    return NextResponse.json(data, { status: upstream.status });
+    return forward(upstream);
   } catch (err) {
     console.error("[voice/transcribe] proxy error:", err);
-    return NextResponse.json({ error: "Failed to reach backend" }, { status: 502 });
+    return fail("Failed to reach backend", 502);
   }
 };

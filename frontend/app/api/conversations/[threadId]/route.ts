@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { BACKEND } from "@/app/lib/backend";
+import { fail, forward } from "@/app/lib/proxy";
 
 
 export const DELETE = async (
@@ -18,17 +19,9 @@ export const DELETE = async (
       { method: "DELETE", headers }
     );
 
-    if (!upstream.ok) {
-      return NextResponse.json(
-        { error: `Backend returned ${upstream.status}` },
-        { status: upstream.status }
-      );
-    }
-
-    const data = await upstream.json();
-    return NextResponse.json(data);
+    return forward(upstream);
   } catch (err) {
     console.error("[conversations/delete] fetch error:", err);
-    return NextResponse.json({ error: "Failed to reach backend" }, { status: 502 });
+    return fail("Failed to reach backend", 502);
   }
 };

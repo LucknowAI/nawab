@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { BACKEND } from "@/app/lib/backend";
+import { fail, forward, ok } from "@/app/lib/proxy";
 
 /**
  * GET /api/ws-token
@@ -10,10 +11,7 @@ import { BACKEND } from "@/app/lib/backend";
 export const GET = async (req: NextRequest) => {
   const accessToken = req.cookies.get("access_token")?.value;
   if (!accessToken) {
-    return NextResponse.json(
-      { success: false, status_code: 401, message: "Not authenticated" },
-      { status: 401 },
-    );
+    return fail("Not authenticated", 401);
   }
 
   let upstream: Response;
@@ -27,23 +25,11 @@ export const GET = async (req: NextRequest) => {
     });
   } catch (err) {
     console.error("[ws-token] backend unreachable:", err);
-    return NextResponse.json(
-      { success: false, status_code: 502, message: "Backend unreachable" },
-      { status: 502 },
-    );
+    return fail("Backend unreachable", 502);
   }
 
+  if (!upstream.ok) return forward(upstream);
   const data = await upstream.json().catch(() => ({}));
-  if (!upstream.ok) {
-    return NextResponse.json(
-      {
-        success: false,
-        status_code: upstream.status,
-        message: (data as { message?: string }).message || "Not authenticated",
-      },
-      { status: upstream.status },
-    );
-  }
 
   // Backend ok() envelope: { success, status_code, message: { ticket, expires_in } }
   const payload =
@@ -52,11 +38,8 @@ export const GET = async (req: NextRequest) => {
       : (data as { ticket?: string });
   const ticket = payload?.ticket;
   if (!ticket) {
-    return NextResponse.json(
-      { success: false, status_code: 502, message: "Ticket unavailable" },
-      { status: 502 },
-    );
+    return fail("Ticket unavailable", 502);
   }
 
-  return NextResponse.json({ token: ticket });
+  return ok({ token: ticket });
 };

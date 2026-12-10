@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { BACKEND } from "@/app/lib/backend";
+import { fail, forward } from "@/app/lib/proxy";
 
 const IS_PROD = process.env.NODE_ENV === "production";
 
@@ -18,10 +19,7 @@ export const POST = async (req: NextRequest) => {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json(
-      { success: false, status_code: 400, message: "Invalid JSON body" },
-      { status: 400 },
-    );
+    return fail("Invalid JSON body", 400);
   }
 
   let upstream: Response;
@@ -33,17 +31,11 @@ export const POST = async (req: NextRequest) => {
     });
   } catch (err) {
     console.error("[auth/google] backend unreachable:", err);
-    return NextResponse.json(
-      { success: false, status_code: 502, message: "Backend unreachable" },
-      { status: 502 },
-    );
+    return fail("Backend unreachable", 502);
   }
 
+  if (!upstream.ok) return forward(upstream);
   const data = await upstream.json().catch(() => ({}));
-
-  if (!upstream.ok) {
-    return NextResponse.json(data, { status: upstream.status });
-  }
 
   // Extract the token value from the upstream Set-Cookie header.
   // We re-issue our own cookie so it is scoped to the Next.js (frontend)

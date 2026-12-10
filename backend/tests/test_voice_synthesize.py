@@ -253,3 +253,8 @@ def test_synthesize_missing_tts_deps_returns_503():
 
     assert exc_info.value.status_code == 503
     assert "TTS" in str(exc_info.value.detail)
+
+
+def test_synthesize_request_rejects_oversized_text():
+    with pytest.raises(ValueError):
+        SynthesizeRequest(text="a" * 2001)

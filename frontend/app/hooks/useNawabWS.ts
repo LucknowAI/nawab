@@ -624,8 +624,8 @@ export function useNawabWS({
       try {
         const res = await fetch("/api/ws-token");
         if (res.ok) {
-          const data = await res.json() as { token: string };
-          ticket = data.token;
+          const data = await unwrap<{ token: string }>(res);
+          ticket = data?.token ?? null;
         }
       } catch {
         // ignore — backend will time out and we'll see an error message

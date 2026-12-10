@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { BACKEND } from "@/app/lib/backend";
+import { fail, forward } from "@/app/lib/proxy";
 
 
 export const POST = async (req: NextRequest) => {
@@ -7,10 +8,7 @@ export const POST = async (req: NextRequest) => {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json(
-      { success: false, status_code: 400, message: "Invalid JSON body" },
-      { status: 400 },
-    );
+    return fail("Invalid JSON body", 400);
   }
 
   let upstream: Response;
@@ -22,12 +20,8 @@ export const POST = async (req: NextRequest) => {
     });
   } catch (err) {
     console.error("[auth/request-otp] backend unreachable:", err);
-    return NextResponse.json(
-      { success: false, status_code: 502, message: "Backend unreachable" },
-      { status: 502 },
-    );
+    return fail("Backend unreachable", 502);
   }
 
-  const data = await upstream.json().catch(() => ({}));
-  return NextResponse.json(data, { status: upstream.status });
+  return forward(upstream);
 };

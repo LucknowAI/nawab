@@ -5,17 +5,22 @@ import asyncio
 from fastapi import HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from src.config.settings import settings
 from src.stt.groq_whisper import transcribe_audio as groq_transcribe_audio
 from src.tts import TTSUnavailableError, get_tts_provider
 from src.utils.util_logger.logger import logger
 
 
 class SynthesizeRequest(BaseModel):
-    text: str = Field(..., description="Final assistant reply text to speak")
+    text: str = Field(..., max_length=2000, description="Final assistant reply text to speak")
 
 
 async def transcribe(file: UploadFile, user_id: int) -> dict:
-    """Transcribe an uploaded audio clip via Groq Whisper."""
+    """Transcribe an uploaded audio clip via the configured STT provider (groq | sarvam)."""
+    if (settings.STT_PROVIDER or "groq").strip().lower() == "sarvam":
+        from src.stt.sarvam import transcribe_audio as sarvam_transcribe_audio
+
+        return await sarvam_transcribe_audio(file, user_id)
     return await groq_transcribe_audio(file, user_id)
 
 

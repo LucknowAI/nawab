@@ -1,4 +1,4 @@
-"""Resolve the configured TTS provider. Single provider: Kokoro-82M."""
+"""Resolve the configured TTS provider: Kokoro-82M (local) or Sarvam Bulbul (API)."""
 
 from __future__ import annotations
 
@@ -24,8 +24,13 @@ def get_tts_provider() -> TTSProvider:
 
             _provider = KokoroTTSProvider()
             return _provider
+        if name == "sarvam":
+            from src.tts.sarvam import SarvamTTSProvider
+
+            _provider = SarvamTTSProvider()
+            return _provider
         raise TTSUnavailableError(
-            f"Unknown TTS provider {name!r}. Set TTS_PROVIDER=kokoro."
+            f"Unknown TTS provider {name!r}. Set TTS_PROVIDER=kokoro or sarvam."
         )
 
 

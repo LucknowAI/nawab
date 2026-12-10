@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import { unwrap } from "../lib/api";
 
 export type VoiceUiPhase = "ready" | "listening" | "thinking" | "speaking";
 
@@ -148,13 +149,8 @@ export default function VoiceRecorderButton({
             throw new Error(`Server returned status ${response.status}`);
           }
 
-          const data = await response.json();
-          // Monorepo ok() envelope: { success, status_code, message: { text, ... } }
-          const payload =
-            data && typeof data === "object" && "success" in data && "message" in data
-              ? (data as { message: { text?: string } }).message
-              : data;
-          const raw = ((payload && (payload as { text?: string }).text) || "").trim();
+          const payload = await unwrap<{ text?: string }>(response);
+          const raw = (payload?.text || "").trim();
           const lower = raw.toLowerCase();
           const isHallucination =
             !raw ||
@@ -176,6 +172,10 @@ export default function VoiceRecorderButton({
       };
 
       mediaRecorder.start();
+      // Sarvam STT rejects clips over 30 s.
+      setTimeout(() => {
+        if (thisRecordingId === recordingIdRef.current && mediaRecorder.state !== "inactive") stopRecording();
+      }, 29_000);
       startedAtRef.current = Date.now();
       setIsRecording(true);
       onVoiceStateChange("listening");
@@ -306,9 +306,7 @@ export default function VoiceRecorderButton({
       }
       aria-busy={isThinking}
     >
-      {isRecording ? (
-        <span className="nawab-voice-recording-dot" />
-      ) : isThinking ? (
+      {isThinking ? (
         <span className="nawab-voice-thinking-dots" aria-hidden="true">
           <i /><i /><i />
         </span>

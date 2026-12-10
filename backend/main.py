@@ -87,10 +87,9 @@ async def throttle_and_time_request(request: Request, call_next):
     # its own rejection.
     try:
         await rate_limiter.check_rate_limit(request)
+        await rate_limiter.acquire_worker()
     except HTTPException as e:
         return fail(e.detail, e.status_code)
-
-    await rate_limiter.acquire_worker()
 
     try:
         response = await call_next(request)

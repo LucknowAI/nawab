@@ -1,4 +1,4 @@
-fastapi
+fastapi<0.166
 uvicorn
 gunicorn
 uvloop
@@ -11,6 +11,7 @@ python-jose
 pydantic_ai
 logfire[fastapi]
 asyncpg
+psycopg
 psycopg2-binary
 sqlalchemy
 alembic

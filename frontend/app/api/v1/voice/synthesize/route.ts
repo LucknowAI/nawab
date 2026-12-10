@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { BACKEND } from "@/app/lib/backend";
+import { fail, forward } from "@/app/lib/proxy";
 
 /**
  * POST /api/v1/voice/synthesize
@@ -17,14 +18,14 @@ function authHeaders(req: NextRequest): Record<string, string> {
 export const POST = async (req: NextRequest) => {
   const headers = authHeaders(req);
   if (!headers.Authorization) {
-    return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    return fail("Not authenticated", 401);
   }
 
   let body: string;
   try {
     body = await req.text();
   } catch {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    return fail("Invalid request body", 400);
   }
 
   try {
@@ -34,17 +35,7 @@ export const POST = async (req: NextRequest) => {
       body,
     });
 
-    if (!upstream.ok) {
-      const errText = await upstream.text();
-      try {
-        return NextResponse.json(JSON.parse(errText), { status: upstream.status });
-      } catch {
-        return NextResponse.json(
-          { error: errText || "TTS failed" },
-          { status: upstream.status },
-        );
-      }
-    }
+    if (!upstream.ok) return forward(upstream);
 
     const audio = await upstream.arrayBuffer();
     return new NextResponse(audio, {
@@ -56,6 +47,6 @@ export const POST = async (req: NextRequest) => {
     });
   } catch (err) {
     console.error("[voice/synthesize] proxy error:", err);
-    return NextResponse.json({ error: "Failed to reach backend" }, { status: 502 });
+    return fail("Failed to reach backend", 502);
   }
 };
