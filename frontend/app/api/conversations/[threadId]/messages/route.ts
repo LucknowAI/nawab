@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { BACKEND } from "@/app/lib/backend";
+import { fail, forward } from "@/app/lib/proxy";
 
 
 /**
@@ -21,21 +22,13 @@ export const GET = async (
 
   try {
     const upstream = await fetch(
-      `${BACKEND}/api/v1/chat/conversations/${threadId}/messages`,
+      `${BACKEND}/api/v1/chat/conversations/${encodeURIComponent(threadId)}/messages`,
       { headers }
     );
 
-    if (!upstream.ok) {
-      return NextResponse.json(
-        { error: `Backend returned ${upstream.status}` },
-        { status: upstream.status }
-      );
-    }
-
-    const data = await upstream.json();
-    return NextResponse.json(data);
+    return forward(upstream);
   } catch (err) {
     console.error("[conversations/messages] fetch error:", err);
-    return NextResponse.json({ error: "Failed to reach backend" }, { status: 502 });
+    return fail("Failed to reach backend", 502);
   }
 };

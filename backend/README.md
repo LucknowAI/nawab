@@ -6,14 +6,14 @@ FastAPI + PostgreSQL + Redis backend, with Google Sign-In / OTP auth and streami
 
 ## Prerequisites
 
-- Python 3.12+
+- Python 3.12+ (Docker uses 3.12.10)
 - PostgreSQL (running, with a database created)
 - Redis (running — used for rate limiting; falls back to in-memory if unavailable)
 
 ## Setup
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv   # prefer 3.12 to match Docker
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
@@ -36,6 +36,8 @@ Required for a working local setup:
 | `FRONTEND_ORIGINS` | comma-separated list of allowed CORS origins, e.g. `http://localhost:3000,http://localhost:9001` |
 
 SMTP vars (`SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD`) are only needed if you're testing OTP email delivery.
+
+Voice (STT/TTS) setup: see [docs/VOICE.md](docs/VOICE.md).
 
 ## Database
 

@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { BACKEND } from "@/app/lib/backend";
+import { ok } from "@/app/lib/proxy";
 
 
 /**
@@ -23,7 +24,7 @@ export const POST = async (req: NextRequest) => {
     }
   }
 
-  const response = NextResponse.json({ ok: true });
+  const response = ok("Logged out");
 
   // Clear the cookie from the frontend domain
   response.cookies.set({

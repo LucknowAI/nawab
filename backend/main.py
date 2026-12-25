@@ -21,6 +21,7 @@ from src.api.city import city_router
 from src.api.health import health_router
 from src.api.auth import router as auth_router
 from src.api.feedback import feedback_router
+from src.api.voice import voice_router
 from src.middleware.rate_limiter import RateLimiter
 from src.config.settings import settings
 from src.utils.util_logger.logger import logger
@@ -84,12 +85,15 @@ async def throttle_and_time_request(request: Request, call_next):
 
     # Middleware runs outside the exception handlers below, so this one wraps
     # its own rejection.
+    # Health probes must answer even when every worker slot is busy.
+    uses_worker = not request.url.path.startswith("/api/v1/health")
+
     try:
         await rate_limiter.check_rate_limit(request)
+        if uses_worker:
+            await rate_limiter.acquire_worker()
     except HTTPException as e:
         return fail(e.detail, e.status_code)
-
-    await rate_limiter.acquire_worker()
 
     try:
         response = await call_next(request)
@@ -104,7 +108,8 @@ async def throttle_and_time_request(request: Request, call_next):
         logger.error("Unhandled request error", extra={"error": str(e)})
         raise
     finally:
-        rate_limiter.release_worker()
+        if uses_worker:
+            rate_limiter.release_worker()
 
 
 # ---------------------------------------------------------------------------
@@ -138,6 +143,7 @@ app.include_router(city_router, prefix="/api/v1")
 app.include_router(health_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(feedback_router, prefix="/api/v1")
+app.include_router(voice_router, prefix="/api/v1")
 
 
 if __name__ == "__main__":

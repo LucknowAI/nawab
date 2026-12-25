@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useCallback, useEffect, ReactNode } from "react";
+import { createContext, useContext, useState, useCallback, ReactNode } from "react";
 import type { Place, NewsArticle, VideoItem, MapPlace, ImageItem } from "./NawabActionsProvider";
 
 /* ── Types ─────────────────────────────────────────────── */
@@ -38,53 +38,6 @@ const EMPTY: TabsState = {
 };
 
 const TabsContext = createContext<TabsContextValue | null>(null);
-
-/* ── Data-collector helpers (call context from inside renders) ── */
-
-export function PlacesCollector({ places }: { places: Place[] }) {
-  const { addPlaces } = useResponseTabs();
-  useEffect(() => {
-    if (places.length > 0) addPlaces(places);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return null;
-}
-
-export function NewsCollector({ articles }: { articles: NewsArticle[] }) {
-  const { addNews } = useResponseTabs();
-  useEffect(() => {
-    if (articles.length > 0) addNews(articles);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return null;
-}
-
-export function VideosCollector({ videos }: { videos: VideoItem[] }) {
-  const { addVideos } = useResponseTabs();
-  useEffect(() => {
-    if (videos.length > 0) addVideos(videos);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return null;
-}
-
-export function MapsCollector({ places }: { places: MapPlace[] }) {
-  const { addMaps } = useResponseTabs();
-  useEffect(() => {
-    if (places.length > 0) addMaps(places);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return null;
-}
-
-export function ImagesCollector({ images }: { images: ImageItem[] }) {
-  const { addImages } = useResponseTabs();
-  useEffect(() => {
-    if (images.length > 0) addImages(images);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return null;
-}
 
 /* ── Provider ───────────────────────────────────────────── */
 

@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { BACKEND } from "@/app/lib/backend";
+import { fail, forward } from "@/app/lib/proxy";
 
 
 /**
@@ -20,14 +21,14 @@ function authHeaders(req: NextRequest): Record<string, string> {
 export const POST = async (req: NextRequest) => {
   const headers = authHeaders(req);
   if (!headers.Authorization) {
-    return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    return fail("Not authenticated", 401);
   }
 
   let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return fail("Invalid JSON body", 400);
   }
 
   try {
@@ -36,18 +37,17 @@ export const POST = async (req: NextRequest) => {
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const data = await upstream.json();
-    return NextResponse.json(data, { status: upstream.status });
+    return forward(upstream);
   } catch (err) {
     console.error("[feedback/POST] error:", err);
-    return NextResponse.json({ error: "Failed to reach backend" }, { status: 502 });
+    return fail("Failed to reach backend", 502);
   }
 };
 
 export const GET = async (req: NextRequest) => {
   const headers = authHeaders(req);
   if (!headers.Authorization) {
-    return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    return fail("Not authenticated", 401);
   }
 
   const { searchParams } = new URL(req.url);
@@ -59,10 +59,9 @@ export const GET = async (req: NextRequest) => {
       `${BACKEND}/api/v1/feedback/?limit=${limit}&offset=${offset}`,
       { headers }
     );
-    const data = await upstream.json();
-    return NextResponse.json(data, { status: upstream.status });
+    return forward(upstream);
   } catch (err) {
     console.error("[feedback/GET] error:", err);
-    return NextResponse.json({ error: "Failed to reach backend" }, { status: 502 });
+    return fail("Failed to reach backend", 502);
   }
 };

@@ -1,4 +1,4 @@
-fastapi
+fastapi<0.166
 uvicorn
 gunicorn
 uvloop
@@ -8,9 +8,10 @@ psutil
 pydantic[email]
 python-dotenv
 python-jose
-pydantic_ai
+pydantic_ai==2.80.0
 logfire[fastapi]
 asyncpg
+psycopg
 psycopg2-binary
 sqlalchemy
 alembic
@@ -20,3 +21,5 @@ google-auth
 redis
 greenlet
 pytest
+httpx
+python-multipart

@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { BACKEND } from "@/app/lib/backend";
+import { fail, forward } from "@/app/lib/proxy";
 
 /**
  * POST /api/v1/chat/new
@@ -13,10 +14,7 @@ export const POST = async (req: NextRequest) => {
   const accessToken = req.cookies.get("access_token")?.value;
 
   if (!accessToken) {
-    return NextResponse.json(
-      { success: false, status_code: 401, message: "Not authenticated" },
-      { status: 401 },
-    );
+    return fail("Not authenticated", 401);
   }
 
   let body: unknown;
@@ -39,12 +37,8 @@ export const POST = async (req: NextRequest) => {
     });
   } catch (err) {
     console.error("[chat/new] backend unreachable:", err);
-    return NextResponse.json(
-      { success: false, status_code: 502, message: "Backend unreachable" },
-      { status: 502 },
-    );
+    return fail("Backend unreachable", 502);
   }
 
-  const data = await upstream.json().catch(() => ({}));
-  return NextResponse.json(data, { status: upstream.status });
+  return forward(upstream);
 };
