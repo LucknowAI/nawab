@@ -4,18 +4,15 @@ import asyncio
 import uuid
 
 from fastapi import APIRouter, Cookie, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
 
 from src.auth.jwt_utils import user_id_from_token
 from src.config.settings import settings
 from src.database.redis import redis_manager
 from src.handlers.chat import authorize_thread_access
 from src.handlers.streaming import run_agent_stream
-from src.middleware.ws_limits import (
-    check_ws_connect_rate,
-    check_ws_run_rate,
-    release_run_slot,
-    try_acquire_run_slot,
-)
+from src.middleware.ws_limits import check_ws_connect_rate, run_guard
+from src.schemas.ws import RunMsg, UserInputMsg, client_msg
 from src.utils.context_budget import exceeds_char_limit
 from src.utils.util_logger.logger import logger
 
@@ -23,6 +20,10 @@ ws_chat_router = APIRouter(prefix="/chat", tags=["Chat WS"])
 
 _GENERIC_THREAD_DENIED = "Conversation not found."
 _GENERIC_RATE_LIMITED = "Rate limit exceeded. Please try again later."
+_RUN_DENIED = {
+    "rate": _GENERIC_RATE_LIMITED,
+    "busy": "A response is already in progress. Please wait for it to finish.",
+}
 
 
 async def _authenticate(websocket: WebSocket, access_token: str | None) -> int | None:
@@ -100,16 +101,23 @@ async def chat_websocket(websocket: WebSocket, access_token: str | None = Cookie
     async def _receiver():
         try:
             while True:
-                data = await websocket.receive_json()
-                kind = data.get("type")
-                if kind == "run":
+                try:
+                    msg = client_msg.validate_json(await websocket.receive_text())
+                except (ValidationError, KeyError):  # bad JSON/shape, or a binary frame
+                    await websocket.send_json({"type": "error", "message": "Invalid message"})
+                    continue
+                if isinstance(msg, RunMsg):
                     if run_queue.full():
                         await websocket.send_json({"type": "error", "message": "Too many pending run requests"})
                     else:
-                        await run_queue.put(data)
-                elif kind == "user_input":
-                    await input_queue.put(data.get("content", ""))
+                        await run_queue.put(msg)
+                elif isinstance(msg, UserInputMsg):
+                    await input_queue.put(msg.content)
         except WebSocketDisconnect:
+            await run_queue.put(None)
+        except Exception as exc:
+            # Without this the main loop would wait on run_queue forever.
+            logger.error(f"[ws] receiver died user={user_id}: {exc}")
             await run_queue.put(None)
 
     receiver_task = asyncio.create_task(_receiver())
@@ -120,9 +128,9 @@ async def chat_websocket(websocket: WebSocket, access_token: str | None = Cookie
             if msg is None:
                 break
 
-            thread_id = msg.get("thread_id") or str(uuid.uuid4())
-            content = (msg.get("content") or "").strip()
-            voice_mode = bool(msg.get("voice_mode"))
+            thread_id = msg.thread_id or str(uuid.uuid4())
+            content = msg.content.strip()
+            voice_mode = msg.voice_mode
 
             if not content:
                 await websocket.send_json({"type": "error", "message": "content is required"})
@@ -141,40 +149,35 @@ async def chat_websocket(websocket: WebSocket, access_token: str | None = Cookie
                 await websocket.send_json({"type": "error", "message": _GENERIC_THREAD_DENIED})
                 continue
 
-            if not await check_ws_run_rate(user_id):
-                await websocket.send_json({"type": "error", "message": _GENERIC_RATE_LIMITED})
-                continue
+            async with run_guard(user_id) as denied:
+                if denied:
+                    await websocket.send_json({"type": "error", "message": _RUN_DENIED[denied]})
+                    continue
 
-            if not await try_acquire_run_slot(user_id):
-                await websocket.send_json({"type": "error", "message": _GENERIC_RATE_LIMITED})
-                continue
+                # Fresh queue per run so a previous answer can't bleed into the next
+                input_queue = asyncio.Queue()
 
-            # Fresh queue per run so a previous answer can't bleed into the next
-            input_queue = asyncio.Queue()
-
-            try:
-                await run_agent_stream(
-                    websocket.send_json,
-                    user_id=user_id,
-                    thread_id=thread_id,
-                    content=content,
-                    websocket=websocket,
-                    input_queue=input_queue,
-                    voice_mode=voice_mode,
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                logger.error(f"[ws] run error user={user_id} thread={thread_id!r}: {exc}")
                 try:
-                    await websocket.send_json({
-                        "type": "error",
-                        "message": "Something went wrong. Please try again.",
-                    })
-                except Exception:
-                    pass
-            finally:
-                await release_run_slot(user_id)
+                    await run_agent_stream(
+                        websocket.send_json,
+                        user_id=user_id,
+                        thread_id=thread_id,
+                        content=content,
+                        websocket=websocket,
+                        input_queue=input_queue,
+                        voice_mode=voice_mode,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.error(f"[ws] run error user={user_id} thread={thread_id!r}: {exc}")
+                    try:
+                        await websocket.send_json({
+                            "type": "error",
+                            "message": "Something went wrong. Please try again.",
+                        })
+                    except Exception:
+                        pass
 
     except WebSocketDisconnect:
         pass

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import defaultdict
+from contextlib import asynccontextmanager
 
 from src.config.settings import settings
 
@@ -114,3 +115,18 @@ async def release_run_slot(user_id: int) -> None:
     async with _local_lock:
         if _local_concurrent[user_id] > 0:
             _local_concurrent[user_id] -= 1
+
+
+@asynccontextmanager
+async def run_guard(user_id: int):
+    """Yield None if the user may start a run, else why not ("rate" or "busy"); frees the slot on exit."""
+    if not await check_ws_run_rate(user_id):
+        yield "rate"
+        return
+    if not await try_acquire_run_slot(user_id):
+        yield "busy"
+        return
+    try:
+        yield None
+    finally:
+        await release_run_slot(user_id)

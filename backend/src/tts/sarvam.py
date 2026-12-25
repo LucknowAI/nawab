@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import base64
+from functools import lru_cache
 
 import httpx
 
 from src.config.settings import settings
-from src.tts.base import TTSProvider, TTSUnavailableError
 from src.utils.util_logger.logger import logger
 
 
 
-class SarvamTTSProvider(TTSProvider):
+class TTSUnavailableError(RuntimeError):
+    """Raised when speech synthesis cannot be used (no key, service unreachable)."""
+
+
+class SarvamTTSProvider:
     content_type = "audio/wav"
 
     def __init__(self) -> None:
@@ -53,4 +57,13 @@ class SarvamTTSProvider(TTSProvider):
         audios = response.json().get("audios") or []
         if not audios:
             raise RuntimeError("Speech synthesis produced no audio.")
-        return base64.b64decode(audios[0])
+        try:
+            return base64.b64decode(audios[0])
+        except ValueError as exc:  # binascii.Error — a bad upstream payload, not a bad request
+            raise RuntimeError("Speech synthesis failed.") from exc
+
+
+@lru_cache(maxsize=1)
+def get_tts_provider() -> SarvamTTSProvider:
+    """One shared client; a failed construction is not cached."""
+    return SarvamTTSProvider()

@@ -31,7 +31,7 @@ async def synthesize_speech(
     body: handler.SynthesizeRequest,
     user_id: int = Depends(get_current_user_id),
 ):
-    """Convert text to WAV via Kokoro-82M. Auth required (same JWT as other REST)."""
+    """Convert text to WAV via the configured TTS provider (Sarvam). Auth required (same JWT as other REST)."""
     del user_id  # auth gate only; synthesis is not user-scoped
     wav_bytes, content_type = await handler.synthesize(body.text)
     return Response(

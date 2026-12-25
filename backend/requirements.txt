@@ -8,7 +8,7 @@ psutil
 pydantic[email]
 python-dotenv
 python-jose
-pydantic_ai
+pydantic_ai==2.80.0
 logfire[fastapi]
 asyncpg
 psycopg

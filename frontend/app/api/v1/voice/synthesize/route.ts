@@ -8,7 +8,8 @@ import { fail, forward } from "@/app/lib/proxy";
  * Upstream returns binary audio on success (not the ok() envelope).
  */
 
-export const maxDuration = 300;
+export const maxDuration = 60;
+const UPSTREAM_TIMEOUT_MS = 40_000;
 
 function authHeaders(req: NextRequest): Record<string, string> {
   const token = req.cookies.get("access_token")?.value;
@@ -33,6 +34,7 @@ export const POST = async (req: NextRequest) => {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
 
     if (!upstream.ok) return forward(upstream);
@@ -47,6 +49,8 @@ export const POST = async (req: NextRequest) => {
     });
   } catch (err) {
     console.error("[voice/synthesize] proxy error:", err);
-    return fail("Failed to reach backend", 502);
+    return (err as Error)?.name === "TimeoutError"
+      ? fail("Speech synthesis timed out", 504)
+      : fail("Failed to reach backend", 502);
   }
 };

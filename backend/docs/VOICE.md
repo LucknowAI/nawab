@@ -16,14 +16,15 @@ FE Voice UI (VoiceRecorderButton / NawabChat / useNawabWS)
 | FE | Record audio, call BFF STT, send WS `run` with `voice_mode: true`, speak final reply via BFF TTS |
 | BFF | Cookie → `Authorization` proxy; mint short-lived WS ticket (JWT never returned to JS) |
 | API | Thin routes; JWT required on voice REST |
-| Handler / provider | `handlers/voice.py` → `stt/groq_whisper` / `tts` factory (Kokoro) |
+| Handler / provider | `handlers/voice.py` → `stt/groq_whisper` / `tts` factory (Sarvam) |
 | WS / agent | `voice_mode` injects ephemeral `VOICE_MODE_PROMPT` (Devanagari + brevity); stripped before Redis/DB persist |
 
 ## Auth
 
 - Voice REST: same JWT as other APIs (HttpOnly cookie or Bearer).
 - Browser WS: `GET /api/ws-token` → backend `POST /auth/ws-ticket` (single-use, TTL). Cookie JWT still works for non-browser clients.
-- Metrics and list/feedback clamps are hardened alongside this work (auth on `/metrics`, pagination/message limits).
+- Metrics and list/feedback limits are hardened alongside this work: `/metrics` needs auth, and a list `limit` above `MAX_LIST_LIMIT` is rejected with **422** (not clamped).
+- `STT_PROVIDER` is `sarvam` (default) or `groq` (legacy); an unknown value returns **503**. TTS is always Sarvam.
 
 ## Voice-mode behavior
 
@@ -33,17 +34,17 @@ FE Voice UI (VoiceRecorderButton / NawabChat / useNawabWS)
 
 ## Config / limits
 
-See `.env.sample`: `GROQ_*`, `TTS_*` (`TTS_VOICE=hm_psi`, `TTS_SPEED=1.05`), `HF_TOKEN`, `MAX_STT_FILE_BYTES` (default 8 MiB), WS run/connect rate limits.
+Voice needs only `SARVAM_API_KEY`; every other setting has a default in `src/config/settings.py` and can be overridden by env var. Legacy Groq STT needs `STT_PROVIDER=groq` and `GROQ_API_KEY`.
 
-- STT: Groq Whisper; MIME/extension allowlist; capped upload read; Urdu→Hindi one-shot retry.
-- TTS: optional `requirements-tts.txt` + `espeak-ng`; lazy load; Python **3.12** (not 3.14+). Silence trim keeps ~40 ms pad.
+- STT: Groq Whisper (**legacy**, still supported; Sarvam is preferred); MIME/extension allowlist; capped upload read; Urdu→Hindi one-shot retry.
+- TTS: Sarvam Bulbul over REST (`SARVAM_API_KEY`); no local model, torch or espeak needed.
 
 ## Run locally
 
 ```bash
-# backend/ — Python 3.12 venv with optional TTS
-pip install -r requirements.txt -r requirements-tts.txt   # + brew/apt install espeak-ng
-# Prefer 127.0.0.1:9000 (see frontend .env.example). Set GROQ_API_KEY for STT.
+# backend/ — Python 3.12 venv
+pip install -r requirements.txt
+# Prefer 127.0.0.1:9000 (see frontend .env.example). Set GROQ_API_KEY for STT, SARVAM_API_KEY for TTS.
 python main.py
 ```
 

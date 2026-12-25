@@ -46,11 +46,24 @@ function unlockAudioPlayback() {
   }
 }
 
-/** Pull complete sentences for TTS (. ? ! ।). Display text is unchanged. */
-function pullTtsUtterances(buffer: string): { utterances: string[]; rest: string } {
+/** Strip markdown for speech. Underscores survive inside words ("Gomti_Nagar"). */
+export function cleanForSpeech(sentence: string): string {
+  return sentence
+    .replace(/[*#`~]/g, "")
+    .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .trim();
+}
+
+/**
+ * Pull complete sentences for TTS. A . ? ! ends a sentence only when whitespace follows
+ * (so "3.5" and "www.example.com" stay whole, even if the chunk boundary falls after the dot);
+ * the Devanagari danda ends one on its own. Display text is unchanged.
+ */
+export function pullTtsUtterances(buffer: string): { utterances: string[]; rest: string } {
   const utterances: string[] = [];
   let buf = buffer;
-  const hard = /([.?!।])/;
+  const hard = /[.?!](?=\s)|।/;
   const maxChars = 120;
 
   let match: RegExpMatchArray | null;
@@ -175,13 +188,15 @@ export function useNawabWS({
   const pendingCharsRef = useRef<Map<string, string>>(new Map());
   const revealTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectAttemptsRef = useRef(0);
+  // False until the auth frame is sent, so a `run` can't overtake it.
+  const authedRef = useRef(false);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set to true when WE close the socket (threadId change / unmount) to suppress reconnect
   const isCleaningUpRef = useRef(false);
   const onToolCompleteRef = useRef(onToolComplete);
   useEffect(() => { onToolCompleteRef.current = onToolComplete; }, [onToolComplete]);
 
-  // ── Speech playback (Kokoro via /api/v1/voice/synthesize) ──
+  // ── Speech playback (TTS via /api/v1/voice/synthesize) ──
   const MAX_READY_BUFFER = 2;
   const MAX_SYNTH_IN_FLIGHT = 1;
   /** Abort hung synthesize calls so speechPending cannot lock the composer forever. */
@@ -255,6 +270,10 @@ export function useNawabWS({
     const next = readyChunksRef.current.shift();
     if (!next) {
       if (!ttsWorkRemaining()) {
+        if (objectUrlRef.current) {
+          URL.revokeObjectURL(objectUrlRef.current); // last chunk is done; don't hold it until the next turn
+          objectUrlRef.current = null;
+        }
         setIsSpeaking(false);
         setSpeechPending(false);
       } else {
@@ -320,10 +339,7 @@ export function useNawabWS({
       const sentence = speechTextQueueRef.current.shift();
       if (!sentence) break;
 
-      const cleanText = sentence
-        .replace(/[*#_`~]/g, "")
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-        .trim();
+      const cleanText = cleanForSpeech(sentence);
 
       if (!cleanText) continue;
 
@@ -616,6 +632,9 @@ export function useNawabWS({
 
     const ws = new WebSocket(WS_URL);
     wsRef.current = ws;
+    authedRef.current = false;
+    // True when we couldn't get a ticket for a reason other than "not logged in".
+    let ticketFailed = false;
 
     ws.onopen = async () => {
       // Cross-origin WS cannot send the frontend HttpOnly cookie. Fetch a
@@ -623,17 +642,22 @@ export function useNawabWS({
       let ticket: string | null = null;
       try {
         const res = await fetch("/api/ws-token");
+        ticketFailed = !res.ok && res.status !== 401;
         if (res.ok) {
           const data = await unwrap<{ token: string }>(res);
           ticket = data?.token ?? null;
         }
       } catch {
-        // ignore — backend will time out and we'll see an error message
+        // backend will time out the auth and close the socket
+        ticketFailed = true;
       }
+      if (wsRef.current !== ws) return; // replaced while we were fetching
       if (ticket && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "auth", token: ticket }));
       }
-      reconnectAttemptsRef.current = 0;
+      authedRef.current = true;
+      // Not reset on a failed ticket, or the retries would never run out.
+      if (!ticketFailed) reconnectAttemptsRef.current = 0;
       setReconnecting(false);
       if (loadHist) loadHistory(tid);
     };
@@ -647,12 +671,22 @@ export function useNawabWS({
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (isCleaningUpRef.current) return; // intentional close — suppress reconnect
       // connect is stable (dispatch + loadHistory have [] deps), so the closure is safe
 
+      // The server drops a run when its socket dies, and no run_done will ever
+      // arrive on the next one — don't leave the composer locked or waiting on an answer.
+      // (Audio of an already-finished reply keeps playing.)
+      setRunning(false);
+      awaitingQuestionRef.current = false;
+      setAwaitingQuestion(false);
+
+      // 4xxx = the server refused us (4001 auth, 4029 rate limit); retrying can't help,
+      // unless it refused only because the ticket service was down.
+      const refused = ev.code >= 4000 && !ticketFailed;
       const attempt = reconnectAttemptsRef.current;
-      if (attempt < MAX_RECONNECT_ATTEMPTS) {
+      if (!refused && attempt < MAX_RECONNECT_ATTEMPTS) {
         setReconnecting(true);
         reconnectAttemptsRef.current += 1;
         reconnectTimerRef.current = setTimeout(() => {
@@ -660,12 +694,13 @@ export function useNawabWS({
         }, RECONNECT_DELAYS[attempt]);
       } else {
         setReconnecting(false);
-        setRunning(false);
-        interruptSpeech();
-        reportOutage();
+        interruptSpeech(); // gave up for good — nothing more will arrive
+        if (!refused) reportOutage();
         setItems(prev => [...prev, {
           kind: "text", id: newId(),
-          text: "⚠ Connection lost. Please refresh the page to reconnect.",
+          text: refused
+            ? "⚠ Session expired or access refused. Please log in again."
+            : "⚠ Connection lost. Please refresh the page to reconnect.",
           streaming: false,
         }]);
       }
@@ -727,7 +762,7 @@ export function useNawabWS({
   /* ── sendMessage ─────────────────────────────────────────────────────── */
 
   const sendMessage = useCallback((text: string, voiceMode = false): boolean => {
-    if (!threadId || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+    if (!threadId || !authedRef.current || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
       console.warn("[useNawabWS] WebSocket not open, cannot send message");
       return false;
     }

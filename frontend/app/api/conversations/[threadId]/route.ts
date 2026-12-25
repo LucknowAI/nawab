@@ -15,7 +15,7 @@ export const DELETE = async (
 
   try {
     const upstream = await fetch(
-      `${BACKEND}/api/v1/chat/conversations/${threadId}`,
+      `${BACKEND}/api/v1/chat/conversations/${encodeURIComponent(threadId)}`,
       { method: "DELETE", headers }
     );
 

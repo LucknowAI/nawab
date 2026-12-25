@@ -17,9 +17,24 @@ _ALLOWED_STT_MIME_TYPES = frozenset({
     "audio/wave",
     "audio/ogg",
     "video/webm",  # some browsers label webm audio this way
+    "video/mp4",  # Safari labels MediaRecorder mp4 audio this way
+    "audio/x-m4a",
+    "audio/flac",
 })
 
-_ALLOWED_STT_EXTENSIONS = frozenset({".webm", ".mp4", ".m4a", ".mp3", ".wav", ".ogg"})
+# Used to label an upload that arrived without a Content-Type.
+_MIME_BY_EXTENSION = {
+    ".webm": "audio/webm", ".mp4": "audio/mp4", ".m4a": "audio/mp4", ".mp3": "audio/mpeg",
+    ".wav": "audio/wav", ".ogg": "audio/ogg", ".flac": "audio/flac",
+}
+_ALLOWED_STT_EXTENSIONS = frozenset(_MIME_BY_EXTENSION)
+
+
+def upstream_failure(status_code: int) -> HTTPException:
+    """Map a failed STT provider response: pass a 429 through, call anything else a bad gateway."""
+    if status_code == 429:
+        return HTTPException(status_code=429, detail="Transcription is busy. Please try again shortly.")
+    return HTTPException(status_code=502, detail="Transcription failed. Please try again.")
 
 
 def _safe_filename(filename: str | None) -> str:
@@ -67,7 +82,7 @@ async def read_validated_upload(file: UploadFile) -> tuple[str, str, bytes]:
         ext = os.path.splitext(safe_name)[1].lower()
         if ext not in _ALLOWED_STT_EXTENSIONS:
             raise HTTPException(status_code=400, detail="Unsupported audio format.")
-        mime = "audio/webm" if ext == ".webm" else "audio/mp4"
+        mime = _MIME_BY_EXTENSION[ext]
 
     try:
         content = await _read_upload_capped(file, settings.MAX_STT_FILE_BYTES)

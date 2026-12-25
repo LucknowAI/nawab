@@ -6,7 +6,7 @@ import httpx
 from fastapi import HTTPException, UploadFile
 
 from src.config.settings import settings
-from src.stt.upload import read_validated_upload
+from src.stt.upload import read_validated_upload, upstream_failure
 from src.utils.util_logger.logger import logger
 
 # Shared across requests so the TLS handshake is paid once, not per turn.
@@ -48,7 +48,7 @@ async def transcribe_audio(file: UploadFile, user_id: int) -> dict:
         logger.error(
             f"[voice] Sarvam STT failed: status={response.status_code} body={response.text}"
         )
-        raise HTTPException(status_code=502, detail="Transcription failed. Please try again.")
+        raise upstream_failure(response.status_code)
 
     result = response.json()
     duration_ms = int((time.time() - start_time) * 1000)

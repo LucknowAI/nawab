@@ -1,4 +1,8 @@
-"""Groq Whisper STT — language-agnostic first pass with one Hindi retry on Urdu."""
+"""Groq Whisper STT — language-agnostic first pass with one Hindi retry on Urdu.
+
+LEGACY: kept working but no longer the preferred provider (Sarvam is). Selected with
+STT_PROVIDER=groq; don't build new features on it.
+"""
 
 import time
 
@@ -6,7 +10,7 @@ import httpx
 from fastapi import HTTPException, UploadFile
 
 from src.config.settings import settings
-from src.stt.upload import read_validated_upload
+from src.stt.upload import read_validated_upload, upstream_failure
 from src.utils.util_logger.logger import logger
 
 _WHISPER_PROMPT = (
@@ -64,10 +68,7 @@ async def transcribe_audio(file: UploadFile, user_id: int) -> dict:
                     f"[voice] Groq API transcription failed: "
                     f"status={response.status_code} body={response.text}"
                 )
-                raise HTTPException(
-                    status_code=502,
-                    detail="Transcription failed. Please try again.",
-                )
+                raise upstream_failure(response.status_code)
 
             result = response.json()
             transcript = result.get("text", "").strip()
@@ -91,10 +92,7 @@ async def transcribe_audio(file: UploadFile, user_id: int) -> dict:
                         f"[voice] Groq API Hindi retry failed: "
                         f"status={retry_response.status_code} body={retry_response.text}"
                     )
-                    raise HTTPException(
-                        status_code=502,
-                        detail="Transcription failed. Please try again.",
-                    )
+                    raise upstream_failure(retry_response.status_code)
                 result = retry_response.json()
                 transcript = result.get("text", "").strip()
                 language = result.get("language", "hi")

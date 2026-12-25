@@ -17,4 +17,3 @@ if not os.environ.get("JWT_ALGORITHM"):
     os.environ["JWT_ALGORITHM"] = "HS256"
 # Tests assume the default providers, whatever the local .env selects.
 os.environ["STT_PROVIDER"] = "groq"
-os.environ["TTS_PROVIDER"] = "kokoro"

@@ -20,9 +20,9 @@ class Settings:
     GEMINI_MODEL_NAME = os.getenv('GEMINI_MODEL_NAME', 'google:gemini-3-flash-preview')
     OPENAI_MODEL_NAME = os.getenv('OPENAI_MODEL_NAME', 'openai:gpt-5.2')
     SERPER_API_KEY = os.getenv('SERPER_API_KEY')
-    API_TIMEOUT = int(os.getenv('API_TIMEOUT', 10))
+    API_TIMEOUT = _env_int('API_TIMEOUT', 10)
 
-    # STT — Groq Whisper (used by POST /api/v1/voice/transcribe)
+    # STT — Groq Whisper (LEGACY: kept working, Sarvam is preferred; used when STT_PROVIDER=groq)
     GROQ_API_KEY = os.getenv('GROQ_API_KEY')
     GROQ_TRANSCRIPTION_URL = os.getenv(
         'GROQ_TRANSCRIPTION_URL',
@@ -32,8 +32,8 @@ class Settings:
     # Frontend recordings are short webm/mp4 clips; 8 MiB is a safe ceiling.
     MAX_STT_FILE_BYTES: int = _env_int('MAX_STT_FILE_BYTES', 8 * 1024 * 1024)
 
-    # Voice provider switches: STT groq|sarvam, TTS kokoro|sarvam.
-    STT_PROVIDER: str = os.getenv('STT_PROVIDER', 'groq')
+    # Voice provider switch: STT groq|sarvam. TTS is always Sarvam.
+    STT_PROVIDER: str = os.getenv('STT_PROVIDER', 'sarvam')
 
     # Sarvam (Saaras STT + Bulbul TTS). REST STT is capped at 30 s per clip.
     SARVAM_API_KEY: str = os.getenv('SARVAM_API_KEY', '')
@@ -45,17 +45,8 @@ class Settings:
     SARVAM_TTS_MODEL: str = os.getenv('SARVAM_TTS_MODEL', 'bulbul:v4-flash')
     SARVAM_TTS_LANGUAGE: str = os.getenv('SARVAM_TTS_LANGUAGE', 'hi-IN')
     SARVAM_TTS_SPEAKER: str = os.getenv('SARVAM_TTS_SPEAKER', 'shubh_enhi_ads')  # speakers are per-model
-    SARVAM_TTS_PACE: float = float(os.getenv('SARVAM_TTS_PACE', '1.0'))
+    SARVAM_TTS_PACE: float = float(os.getenv('SARVAM_TTS_PACE') or 1.0)
     SARVAM_TTS_SPEECH_SAMPLE_RATE: int = _env_int('SARVAM_TTS_SPEECH_SAMPLE_RATE', 24000)
-    # TTS — Kokoro-82M Hindi (lazy-loaded on first /voice/synthesize; no warmup)
-    TTS_PROVIDER: str = os.getenv('TTS_PROVIDER', 'kokoro')
-    TTS_MODEL_ID: str = os.getenv('TTS_MODEL_ID', 'hexgrad/Kokoro-82M')
-    TTS_DEVICE: str = os.getenv('TTS_DEVICE', 'auto')  # auto | cpu | cuda | mps
-    TTS_MAX_CHARS: int = int(os.getenv('TTS_MAX_CHARS', '500'))
-    TTS_VOICE: str = os.getenv('TTS_VOICE', 'hm_psi')  # Hindi: hf_alpha/beta, hm_omega/psi
-    TTS_LANG_CODE: str = os.getenv('TTS_LANG_CODE', 'h')  # Kokoro: h = Hindi
-    TTS_SPEED: float = float(os.getenv('TTS_SPEED', '1.05'))
-    HF_TOKEN: str = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_HUB_TOKEN") or ""
 
     # Auth
     JWT_SECRET = os.getenv('JWT_SECRET')
@@ -72,10 +63,10 @@ class Settings:
     ENVIRONMENT = os.getenv('ENVIRONMENT', 'production')
 
     # Rate limiting / workers
-    RATE_LIMIT = int(os.getenv('RATE_LIMIT', 100))
-    MAX_WORKERS = int(os.getenv('MAX_WORKERS', 10))
-    BAN_THRESHOLD = int(os.getenv('BAN_THRESHOLD', 5))
-    BAN_DURATION = int(os.getenv('BAN_DURATION', 3600))
+    RATE_LIMIT = _env_int('RATE_LIMIT', 100)
+    MAX_WORKERS = _env_int('MAX_WORKERS', 40)  # per process
+    BAN_THRESHOLD = _env_int('BAN_THRESHOLD', 5)
+    BAN_DURATION = _env_int('BAN_DURATION', 3600)
     # WebSocket run limits (per authenticated user). Prefer Redis when connected;
     # otherwise process-local counters (documented on the limiter).
     WS_RUN_RATE_LIMIT: int = _env_int('WS_RUN_RATE_LIMIT', 30)
@@ -94,8 +85,8 @@ class Settings:
     # Database
     POSTGRES_DB_URL = os.getenv('POSTGRES_DB_URL')
     REDIS_URL: str = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
-    SESSION_TIMEOUT: int = int(os.getenv('SESSION_TIMEOUT', 3600))
-    MAX_CONTEXT_MESSAGES: int = int(os.getenv('MAX_CONTEXT_MESSAGES', 20))
+    SESSION_TIMEOUT: int = _env_int('SESSION_TIMEOUT', 3600)
+    MAX_CONTEXT_MESSAGES: int = _env_int('MAX_CONTEXT_MESSAGES', 20)
 
     # Token/context guard — see src/utils/context_budget.py.
     # MAX_USER_MESSAGE_CHARS: hard cap on a single incoming chat message.
@@ -104,12 +95,12 @@ class Settings:
     # this is a second pass in case individual turns are large (long tool
     # results, pasted text). ~4 chars/token, so defaults are a comfortable
     # margin under typical 32k+ token context windows.
-    MAX_USER_MESSAGE_CHARS: int = int(os.getenv('MAX_USER_MESSAGE_CHARS', 8000))
-    MAX_HISTORY_CHARS: int = int(os.getenv('MAX_HISTORY_CHARS', 60000))
+    MAX_USER_MESSAGE_CHARS: int = _env_int('MAX_USER_MESSAGE_CHARS', 8000)
+    MAX_HISTORY_CHARS: int = _env_int('MAX_HISTORY_CHARS', 60000)
 
     # Email / SMTP (used for OTP delivery)
     SMTP_HOST     : str = os.getenv("SMTP_HOST", "smtp.gmail.com")
-    SMTP_PORT     : int = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_PORT     : int = _env_int("SMTP_PORT", 587)
     SMTP_USER     : str = os.getenv("SMTP_USER", "")
     SMTP_PASSWORD : str = os.getenv("SMTP_PASSWORD", "")
     SMTP_FROM     : str = os.getenv("SMTP_FROM", "Nawab AI <noreply@example.com>")
@@ -128,7 +119,7 @@ class Settings:
     @property
     def COOKIE_SECURE(self) -> bool:
         override = os.getenv('COOKIE_SECURE')
-        if override is not None:
+        if override:  # blank (e.g. from .env.sample) means "unset", not False
             return override.lower() == 'true'
         return self.ENVIRONMENT != 'development'
 
@@ -157,6 +148,8 @@ class Settings:
             raise RuntimeError("JWT_SECRET must be at least 32 characters in production")
         if is_prod and secret.lower() in {"secret", "changeme", "password", "jwt_secret"}:
             raise RuntimeError("JWT_SECRET is too weak for production")
+        if is_prod and self.COOKIE_SAMESITE.lower() == "none" and not self.COOKIE_SECURE:
+            raise RuntimeError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true in production")
 
 
 settings = Settings()

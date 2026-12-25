@@ -22,7 +22,7 @@ export const GET = async (
 
   try {
     const upstream = await fetch(
-      `${BACKEND}/api/v1/chat/conversations/${threadId}/messages`,
+      `${BACKEND}/api/v1/chat/conversations/${encodeURIComponent(threadId)}/messages`,
       { headers }
     );
 

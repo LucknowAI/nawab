@@ -85,9 +85,13 @@ async def throttle_and_time_request(request: Request, call_next):
 
     # Middleware runs outside the exception handlers below, so this one wraps
     # its own rejection.
+    # Health probes must answer even when every worker slot is busy.
+    uses_worker = not request.url.path.startswith("/api/v1/health")
+
     try:
         await rate_limiter.check_rate_limit(request)
-        await rate_limiter.acquire_worker()
+        if uses_worker:
+            await rate_limiter.acquire_worker()
     except HTTPException as e:
         return fail(e.detail, e.status_code)
 
@@ -104,7 +108,8 @@ async def throttle_and_time_request(request: Request, call_next):
         logger.error("Unhandled request error", extra={"error": str(e)})
         raise
     finally:
-        rate_limiter.release_worker()
+        if uses_worker:
+            rate_limiter.release_worker()
 
 
 # ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from src.config.settings import settings
 from src.stt.groq_whisper import transcribe_audio as groq_transcribe_audio
-from src.tts import TTSUnavailableError, get_tts_provider
+from src.tts.sarvam import TTSUnavailableError, get_tts_provider
 from src.utils.util_logger.logger import logger
 
 
@@ -17,10 +17,15 @@ class SynthesizeRequest(BaseModel):
 
 async def transcribe(file: UploadFile, user_id: int) -> dict:
     """Transcribe an uploaded audio clip via the configured STT provider (groq | sarvam)."""
-    if (settings.STT_PROVIDER or "groq").strip().lower() == "sarvam":
+    provider = (settings.STT_PROVIDER or "sarvam").strip().lower()
+    if provider == "sarvam":
         from src.stt.sarvam import transcribe_audio as sarvam_transcribe_audio
 
         return await sarvam_transcribe_audio(file, user_id)
+    # Legacy path: Groq Whisper stays supported, but Sarvam is the preferred provider.
+    if provider != "groq":
+        logger.error(f"[voice] unknown STT_PROVIDER {provider!r}")
+        raise HTTPException(status_code=503, detail="Speech recognition is not configured.")
     return await groq_transcribe_audio(file, user_id)
 
 

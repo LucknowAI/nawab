@@ -623,13 +623,6 @@ def test_create_access_token_roundtrip(monkeypatch):
     assert payload["sub"] == "9"
 
 
-def test_tts_settings_unchanged():
-    from src.config.settings import settings
-
-    assert settings.TTS_VOICE == "hm_psi"
-    assert settings.TTS_SPEED == 1.05
-
-
 # ── Envelope: middleware rejections ──────────────────────────────────────────
 
 def test_worker_overload_returns_error_envelope():
@@ -643,3 +636,109 @@ def test_worker_overload_returns_error_envelope():
 
     assert res.status_code == 503
     assert res.json() == {"success": False, "status_code": 503, "message": "overloaded"}
+
+
+# ── WS: malformed frames must not wedge the connection ──────────────────────
+
+def test_ws_malformed_frames_get_error_and_connection_survives():
+    from src.api import ws
+
+    async def _fake_stream(send, **kw):
+        await send({"type": "run_done"})
+
+    app = FastAPI()
+    app.include_router(ws.ws_chat_router)
+    with patch.object(ws, "check_ws_connect_rate", AsyncMock(return_value=True)), \
+         patch.object(ws, "_authenticate", AsyncMock(return_value=1)), \
+         patch.object(ws, "authorize_thread_access", AsyncMock(return_value=True)), \
+         patch.object(ws, "run_agent_stream", _fake_stream), \
+         TestClient(app).websocket_connect("/chat/ws") as conn:
+        conn.send_text("not json")      # invalid JSON
+        assert conn.receive_json()["type"] == "error"
+        conn.send_json([1, 2])          # valid JSON, not an object
+        assert conn.receive_json()["type"] == "error"
+        conn.send_bytes(b"\x00")        # binary frame
+        assert conn.receive_json()["type"] == "error"
+        conn.send_json({"type": "run", "content": 123})  # wrong field type
+        assert conn.receive_json()["type"] == "error"
+        conn.send_json({"type": "auth", "token": "x"})   # browsers send this; ignored, no reply
+        conn.send_json({"type": "run", "thread_id": "t", "content": "hi"})
+        assert conn.receive_json()["type"] == "run_done"  # still alive
+
+
+# ── Report fixes: config, providers, WS busy message ───────────────
+
+def test_blank_numeric_env_vars_use_defaults():
+    import os, subprocess, sys
+    env = {**os.environ, "RATE_LIMIT": "",
+           "API_TIMEOUT": "", "SESSION_TIMEOUT": "", "SARVAM_TTS_PACE": ""}
+    out = subprocess.run([sys.executable, "-c", "import src.config.settings"], env=env,
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+
+
+def test_blank_cookie_secure_is_unset_not_false(monkeypatch):
+    monkeypatch.setenv("COOKIE_SECURE", "")
+    monkeypatch.setattr(Settings, "ENVIRONMENT", "production")
+    assert Settings().COOKIE_SECURE is True
+
+
+def test_samesite_none_without_secure_is_refused_in_production(monkeypatch):
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    monkeypatch.setattr(Settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(Settings, "JWT_SECRET", "x" * 40)
+    with pytest.raises(RuntimeError, match="COOKIE_SECURE"):
+        Settings().validate_jwt_config()
+
+
+def test_unknown_stt_provider_is_503(monkeypatch):
+    from src.handlers import voice as voice_handler
+    monkeypatch.setattr(voice_handler.settings, "STT_PROVIDER", "azure")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(voice_handler.transcribe(MagicMock(), 1))
+    assert exc.value.status_code == 503
+
+
+def test_sarvam_bad_base64_is_a_provider_failure_not_a_client_error(monkeypatch):
+    from src.tts.sarvam import SarvamTTSProvider
+    monkeypatch.setattr("src.tts.sarvam.settings.SARVAM_API_KEY", "k", raising=False)
+    provider = SarvamTTSProvider()
+    provider._client = MagicMock()
+    provider._client.post.return_value = MagicMock(is_success=True, json=lambda: {"audios": ["!!notbase64"]})
+    with pytest.raises(RuntimeError):  # RuntimeError → 500; ValueError would have become a 400
+        provider.synthesize("hi")
+
+
+def test_run_guard_distinguishes_busy_from_rate_limited(monkeypatch):
+    monkeypatch.setattr(ws_limits.settings, "WS_MAX_CONCURRENT_RUNS", 1)
+    monkeypatch.setattr(ws_limits.settings, "WS_RUN_RATE_LIMIT", 2)
+
+    async def _run():
+        with patch.object(ws_limits, "_redis", return_value=None):
+            async with ws_limits.run_guard(5) as first:
+                assert first is None
+                async with ws_limits.run_guard(5) as second:
+                    assert second == "busy"
+            async with ws_limits.run_guard(5) as third:
+                assert third == "rate"  # 3rd start inside the window
+
+    asyncio.run(_run())
+
+
+
+def test_safari_video_mp4_upload_is_accepted_and_extensionless_wav_is_labelled_correctly():
+    from src.stt import upload
+    assert "video/mp4" in upload._ALLOWED_STT_MIME_TYPES
+    assert upload._MIME_BY_EXTENSION[".wav"] == "audio/wav"  # was relabelled audio/mp4
+
+
+def test_health_answers_while_every_worker_slot_is_busy():
+    import main
+
+    busy = AsyncMock(side_effect=HTTPException(status_code=503, detail="busy"))
+    with patch.object(main.rate_limiter, "check_rate_limit", AsyncMock()), patch.object(
+        main.rate_limiter, "acquire_worker", busy
+    ), patch("src.api.health.handler.check_health", AsyncMock(return_value={"status": "healthy"})):
+        client = TestClient(main.app, raise_server_exceptions=False)
+        assert client.get("/api/v1/health/").status_code == 200
+        assert client.get("/api/v1/city/").status_code == 503

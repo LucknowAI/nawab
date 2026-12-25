@@ -26,6 +26,15 @@ export default function VoiceRecorderButton({
   onInterrupt,
 }: VoiceRecorderButtonProps) {
   const [isRecording, setIsRecording] = useState(false);
+  const [notice, setNotice] = useState("");
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const maxLenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showNotice = (message: string) => {
+    setNotice(message);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setNotice(""), 5000);
+  };
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -37,6 +46,10 @@ export default function VoiceRecorderButton({
   const heardSpeechRef = useRef(false);
 
   const teardownVadAndStream = () => {
+    if (maxLenTimerRef.current) {
+      clearTimeout(maxLenTimerRef.current);
+      maxLenTimerRef.current = null;
+    }
     if (animationFrameRef.current) {
       cancelAnimationFrame(animationFrameRef.current);
       animationFrameRef.current = null;
@@ -105,11 +118,12 @@ export default function VoiceRecorderButton({
       streamRef.current = stream;
       audioChunksRef.current = [];
 
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
-        ? "audio/webm"
-        : "audio/mp4";
-
-      const mediaRecorder = new MediaRecorder(stream, { mimeType });
+      const preferred = ["audio/webm", "audio/mp4", "audio/ogg"].find((t) =>
+        MediaRecorder.isTypeSupported(t),
+      );
+      // No preferred type supported: let the browser pick and read it back.
+      const mediaRecorder = new MediaRecorder(stream, preferred ? { mimeType: preferred } : undefined);
+      const mimeType = mediaRecorder.mimeType || preferred || "audio/webm";
       mediaRecorderRef.current = mediaRecorder;
 
       mediaRecorder.ondataavailable = (event) => {
@@ -135,7 +149,7 @@ export default function VoiceRecorderButton({
 
         onTranscriptionStart();
         const formData = new FormData();
-        const extension = mimeType.includes("webm") ? "webm" : "mp4";
+        const extension = mimeType.includes("webm") ? "webm" : mimeType.includes("ogg") ? "ogg" : "mp4";
         formData.append("file", audioBlob, `recording.${extension}`);
 
         try {
@@ -166,6 +180,7 @@ export default function VoiceRecorderButton({
           }
         } catch (err) {
           console.error("Transcription error:", err);
+          showNotice("Couldn't understand that. Please try again.");
           onTranscriptionComplete("");
           onVoiceStateChange("idle");
         }
@@ -173,7 +188,7 @@ export default function VoiceRecorderButton({
 
       mediaRecorder.start();
       // Sarvam STT rejects clips over 30 s.
-      setTimeout(() => {
+      maxLenTimerRef.current = setTimeout(() => {
         if (thisRecordingId === recordingIdRef.current && mediaRecorder.state !== "inactive") stopRecording();
       }, 29_000);
       startedAtRef.current = Date.now();
@@ -218,7 +233,13 @@ export default function VoiceRecorderButton({
       animationFrameRef.current = requestAnimationFrame(checkAudio);
     } catch (err) {
       console.error("Failed to access microphone:", err);
-      alert("Microphone permission denied or not found.");
+      teardownVadAndStream(); // release the mic if we got as far as opening it
+      const name = (err as { name?: string })?.name;
+      showNotice(
+        name === "NotAllowedError" || name === "NotFoundError"
+          ? "Microphone permission denied or not found."
+          : "Couldn't start recording on this device.",
+      );
       onVoiceStateChange("idle");
     }
   };
@@ -233,6 +254,8 @@ export default function VoiceRecorderButton({
 
   useEffect(() => {
     return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      if (maxLenTimerRef.current) clearTimeout(maxLenTimerRef.current);
       recordingIdRef.current += 1;
       const rec = mediaRecorderRef.current;
       if (rec) {
@@ -263,7 +286,27 @@ export default function VoiceRecorderButton({
   const isSpeakingPhase = phase === "speaking";
   const buttonDisabled = (disabled || isThinking) && !isRecording;
 
+  const label = isRecording
+    ? "Stop listening"
+    : isThinking
+    ? "Nawab is thinking…"
+    : isSpeakingPhase
+    ? "Tap to interrupt"
+    : "Ask by speaking";
+
   return (
+    <span style={{ position: "relative", display: "inline-flex" }}>
+    <span
+      role="status"
+      aria-live="polite"
+      style={notice ? {
+        position: "absolute", bottom: "calc(100% + 6px)", right: 0, whiteSpace: "nowrap",
+        padding: "4px 8px", borderRadius: 6, fontSize: 12,
+        background: "var(--nawab-ink-60)", color: "#fff",
+      } : { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}
+    >
+      {notice}
+    </span>
     <button
       type="button"
       className={`nawab-voice-btn${isThinking ? " is-thinking" : ""}${isSpeakingPhase ? " is-speaking" : ""}`}
@@ -295,15 +338,9 @@ export default function VoiceRecorderButton({
       }}
       onClick={toggleRecording}
       disabled={buttonDisabled}
-      title={
-        isRecording
-          ? "Stop listening"
-          : isThinking
-          ? "Nawab is thinking…"
-          : isSpeakingPhase
-          ? "Tap to interrupt"
-          : "Ask by speaking"
-      }
+      title={label}
+      aria-label={label}
+      aria-pressed={isRecording}
       aria-busy={isThinking}
     >
       {isThinking ? (
@@ -327,5 +364,6 @@ export default function VoiceRecorderButton({
         </svg>
       )}
     </button>
+    </span>
   );
 }

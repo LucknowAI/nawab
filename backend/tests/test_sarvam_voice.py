@@ -11,9 +11,7 @@ from starlette.datastructures import Headers
 
 from src.handlers import voice as handler
 from src.stt import sarvam as stt
-from src.tts.base import TTSUnavailableError
-from src.tts.factory import get_tts_provider, reset_tts_provider
-from src.tts.sarvam import SarvamTTSProvider
+from src.tts.sarvam import SarvamTTSProvider, TTSUnavailableError, get_tts_provider
 
 
 def _upload() -> UploadFile:
@@ -35,9 +33,9 @@ def _resp(payload: dict, ok: bool = True, status: int = 200) -> MagicMock:
 
 @pytest.fixture(autouse=True)
 def _reset():
-    reset_tts_provider()
+    get_tts_provider.cache_clear()
     yield
-    reset_tts_provider()
+    get_tts_provider.cache_clear()
 
 
 def test_stt_posts_to_sarvam_and_maps_response(monkeypatch):
@@ -64,14 +62,15 @@ def test_stt_requires_key(monkeypatch):
     assert exc.value.status_code == 500
 
 
-def test_stt_upstream_error_is_502(monkeypatch):
+@pytest.mark.parametrize("upstream,expected", [(500, 502), (429, 429)])
+def test_stt_upstream_error_mapping(monkeypatch, upstream, expected):
     monkeypatch.setattr(stt.settings, "SARVAM_API_KEY", "k", raising=False)
     client = MagicMock()
-    client.post = AsyncMock(return_value=_resp({}, ok=False, status=429))
+    client.post = AsyncMock(return_value=_resp({}, ok=False, status=upstream))
     with patch.object(stt, "_client", client):
         with pytest.raises(HTTPException) as exc:
             asyncio.run(stt.transcribe_audio(_upload(), 1))
-    assert exc.value.status_code == 502
+    assert exc.value.status_code == expected
 
 
 def test_handler_switches_stt_provider(monkeypatch):
@@ -108,7 +107,6 @@ def test_tts_empty_text_and_upstream_error(monkeypatch):
 
 
 def test_factory_sarvam_needs_key(monkeypatch):
-    monkeypatch.setattr("src.tts.factory.settings.TTS_PROVIDER", "sarvam", raising=False)
     monkeypatch.setattr("src.tts.sarvam.settings.SARVAM_API_KEY", "", raising=False)
     with pytest.raises(TTSUnavailableError):
         get_tts_provider()

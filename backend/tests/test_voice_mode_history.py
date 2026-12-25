@@ -25,7 +25,7 @@ from src.handlers.streaming import run_agent_stream, strip_voice_mode_prompt
 
 
 def test_voice_mode_prompt_requires_devanagari_forbids_roman():
-    """Kokoro TTS quality depends on Devanagari input, not Roman Hinglish."""
+    """TTS quality depends on Devanagari input, not Roman Hinglish."""
     prompt = VOICE_MODE_PROMPT
     assert "Devanagari" in prompt
     assert "Hindi" in prompt and "Awadhi" in prompt
